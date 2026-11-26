@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — the most promising pre-token protocols</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <h1>Token Radar</h1>
+  <p class="sub">The most promising tokens that do not exist yet — ranked by what the launch would be worth.</p>
+  <p class="meta" id="meta"></p>
+</header>
+<nav class="views">
+  <button id="view-board" class="on">Board</button>
+  <button id="view-live">Live tokens</button>
+  <button id="view-model">The model</button>
+</nav>
+<section id="panel-board" class="panel">
+  <div class="filters">
+    <input id="q" type="search" placeholder="Search a protocol…" aria-label="Search protocols">
+    <select id="cat" aria-label="Filter by category"><option value="">All categories</option></select>
+    <select id="chain" aria-label="Filter by chain"><option value="">All chains</option></select>
+    <label><input type="checkbox" id="watch"> Watchlist only</label>
+    <label><input type="checkbox" id="novel"> Novelty ≥ 0.6</label>
+    <label>Sort <select id="sort">
+      <option value="rank">Rank</option>
+      <option value="value">Implied value</option>
+      <option value="tvl">TVL</option>
+      <option value="growth">7d growth</option>
+      <option value="age">Age</option>
+      <option value="novelty">Novelty</option>
+    </select></label>
+  </div>
+  <p class="count" id="count"></p>
+  <table id="board">
+    <thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>Chains</th><th>TVL</th><th>7d</th><th>Age</th><th>Novelty</th><th>Implied value</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+<section id="panel-detail" class="panel" hidden>
+  <button id="back">← Back to the board</button>
+  <div id="detail"></div>
+</section>
+<section id="panel-live" class="panel" hidden>
+  <h2>Live tokens — the market that prices the board</h2>
+  <p>These protocols already trade. Their market caps are the market's own values, never a model's — and their mcap/TVL ratios are what price the pre-token board, category by category.</p>
+  <table id="live"><thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>mcap / TVL</th></tr></thead><tbody></tbody></table>
+</section>
+<section id="panel-model" class="panel" hidden>
+  <h2>The model, in full</h2>
+  <p>Every number on the board is computed from the sealed snapshot alone — DefiLlama, fetched 2026-11-14, never updated. No name is special-cased; the same function scores every row.</p>
+  <pre id="model-text"></pre>
+  <p>Novelty is the Jev-pattern score: one typed question — how novel is this use case against everything seen before, 0 to 10? — asked in deterministic form. It is built from the snapshot itself: how rare the protocol's category is, how rare its category-plus-chain combination is, and how distinct its name is from every other protocol's name. A Jev calibration pass at design time checks this proxy's ranking against real Jev scores. The shipped entry makes no model call and runs fully offline.</p>
+  <p>The board is a claim, not a prediction: it does not say whether or when a token issues, only what it would be worth if the protocol's record stayed as it is.</p>
+</section>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
