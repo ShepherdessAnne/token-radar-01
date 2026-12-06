@@ -26,18 +26,21 @@
 //   maturity_multiplier: 0.6 + min(age_days, 1095) / 1095 * 0.4.
 //     Age is the days since DefiLlama began tracking it; unknown age
 //     counts as 365 days. Running longer with no token is survival.
-//   novelty_factor: a Jev-calibrated rarity score, 0.85 to 1.20. Jev
-//     is a decision model that answers one typed Score question — how
-//     novel is this use case against everything seen before? — and a
-//     design-time calibration pass (54 protocols, calibration plus
-//     holdout) checked this deterministic proxy against real Jev
-//     scores. The shipped score is built from the snapshot itself:
-//     70% log rarity of the protocol's category among rankable
-//     protocols, 20% log rarity of its category+first-chain
-//     combination, and 10% name distinctiveness. Log rarity spreads
-//     crowded and rare categories apart instead of compressing both
-//     near 1. No model call runs here; the shipped entry is fully
-//     offline and byte-identical on re-runs.
+//   novelty_factor: 0.85 to 1.20. The design calls Jev here: Jev is
+//     a decision model that answers one typed Score question — how
+//     novel is this use case against everything seen before? This
+//     static entry cannot call Jev, so it carries a Jev placeholder
+//     in that slot. The placeholder is filled by a backup algorithm
+//     for credit loss or no Jev service: a deterministic rarity score
+//     built from the snapshot itself — 70% log rarity of the
+//     protocol's category among rankable protocols, 20% log rarity
+//     of its category+first-chain combination, and 10% name
+//     distinctiveness. A design-time Jev calibration pass (54
+//     protocols, calibration plus holdout) checked that backup
+//     against real Jev scores. Log rarity spreads crowded and rare
+//     categories apart instead of compressing both near 1. No model
+//     call runs here; the shipped entry is fully offline and
+//     byte-identical on re-runs.
 
 export interface SnapshotProtocol {
   slug: string;
@@ -269,13 +272,15 @@ function nameTokens(name: string): Set<string> {
   );
 }
 
-/** The Jev-calibrated novelty score, 0..1, from the snapshot alone.
- *  Rarity is logarithmic in prevalence: a category carried by 38 of
- *  289 protocols is much less novel than one carried by a single
- *  protocol, and a linear 1 - count/total score hides that gap by
- *  putting both near 1. Weights are aggregate constants chosen from
- *  the design-time Jev calibration; no protocol is named or scored
- *  by a baked per-protocol table. */
+/** Backup novelty score, 0..1, from the snapshot alone. This fills
+ *  the design's Jev placeholder when Jev credit or service is
+ *  unavailable; the design itself calls Jev for the weirdness
+ *  judgment. Rarity is logarithmic in prevalence: a category
+ *  carried by 38 of 289 protocols is much less novel than one
+ *  carried by a single protocol, and a linear 1 - count/total score
+ *  hides that gap by putting both near 1. Weights are aggregate
+ *  constants checked by the design-time Jev calibration; no
+ *  protocol is named or scored by a baked per-protocol table. */
 export function noveltyScore(
   p: SnapshotProtocol,
   rankable: SnapshotProtocol[],

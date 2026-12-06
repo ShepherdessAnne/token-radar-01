@@ -76,7 +76,7 @@
       '<div class="arith">implied = TVL × category multiple × growth × maturity × novelty\n' +
       esc(money(r.tvl_usd)) + ' × ' + mult.toFixed(4) + ' × ' + r.growth_multiplier.toFixed(4) + ' × ' + r.maturity_multiplier.toFixed(4) + ' × ' + r.novelty_factor.toFixed(4) + ' = ' + esc(money(r.implied_value_usd)) + '\n' +
       'category multiple ' + mult.toFixed(4) + ' is the median mcap/TVL of live-token peers in ' + esc(r.category || 'this category') + ', shrunk toward the global median (shrink k = ' + m.shrink_k + ')\n' +
-      'novelty ' + r.novelty_score.toFixed(2) + ' on the Jev-calibrated rarity score (70% category log rarity, 20% category+chain log rarity, 10% name distinctiveness) → factor ' + r.novelty_factor.toFixed(2) + ' (floor ' + m.novelty_floor + ', range ' + m.novelty_range + ')' +
+      'novelty ' + r.novelty_score.toFixed(2) + ' from the backup rarity algorithm filling the Jev placeholder (70% category log rarity, 20% category+chain log rarity, 10% name distinctiveness) → factor ' + r.novelty_factor.toFixed(2) + ' (floor ' + m.novelty_floor + ', range ' + m.novelty_range + ')' +
       '</div>' +
       '<h3>Farm plan — what to do if a token ever issues</h3><ol>' + farm.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
       '<p class="cost">Costs and times are in each step. This is not a prediction that a token will issue.</p>';
@@ -118,7 +118,10 @@
     '  live ratios are winsorized at the ' + R.model.winsor_pct + 'th percentile first, and CEX tokens are not pricing peers\n' +
     'growth_multiplier = 1 + clamp(change_7d, ' + R.model.growth_floor + ', ' + R.model.growth_cap + ') / 100 × ' + R.model.growth_weight + '\n' +
     'maturity_multiplier = ' + R.model.maturity_floor + ' + min(age_days, ' + R.model.maturity_days + ') / ' + R.model.maturity_days + ' × ' + R.model.maturity_range + '  (unknown age = ' + R.model.unknown_age_days + ' days)\n' +
-    'novelty_score = 0.70 × category log rarity + 0.20 × category+first-chain log rarity\n' +
+    'novelty: the design calls Jev to score how weird the use case is. This static\n' +
+    '  entry carries a Jev placeholder; the backup algorithm below fills it when Jev\n' +
+    '  credit or service is unavailable.\n' +
+    'backup novelty_score = 0.70 × category log rarity + 0.20 × category+first-chain log rarity\n' +
     '  + 0.10 × name distinctiveness, where log rarity = 1 - ln(count) / ln(board size)\n' +
     'novelty_factor = ' + R.model.novelty_floor + ' + ' + R.model.novelty_range + ' × novelty_score  (score 0–1, so the factor runs ' + R.model.novelty_floor + '–' + (R.model.novelty_floor + R.model.novelty_range).toFixed(2) + ')\n\n' +
     'A protocol is rankable when the snapshot records no token for it at all (no market cap,\n' +
