@@ -26,17 +26,18 @@
 //   maturity_multiplier: 0.6 + min(age_days, 1095) / 1095 * 0.4.
 //     Age is the days since DefiLlama began tracking it; unknown age
 //     counts as 365 days. Running longer with no token is survival.
-//   novelty_factor: a Jev-pattern novelty score, 0.85 to 1.20. Jev is
-//     a decision model that answers one typed Score question — how
-//     novel is this use case against everything seen before? — and
-//     this entry asks that same question in deterministic form: the
-//     score is built from the snapshot itself (how rare the protocol's
-//     category is among rankable protocols, how rare its
-//     category+chain combination is, and how distinct its name is from
-//     every other protocol's name). No model call runs here; the
-//     shipped entry is fully offline and byte-identical on re-runs.
-//     A Jev calibration pass at design time checks this proxy's
-//     ranking against real Jev scores on a calibration set.
+//   novelty_factor: a Jev-calibrated rarity score, 0.85 to 1.20. Jev
+//     is a decision model that answers one typed Score question — how
+//     novel is this use case against everything seen before? — and a
+//     design-time calibration pass (54 protocols, calibration plus
+//     holdout) checked this deterministic proxy against real Jev
+//     scores. The shipped score is built from the snapshot itself:
+//     70% log rarity of the protocol's category among rankable
+//     protocols, 20% log rarity of its category+first-chain
+//     combination, and 10% name distinctiveness. Log rarity spreads
+//     crowded and rare categories apart instead of compressing both
+//     near 1. No model call runs here; the shipped entry is fully
+//     offline and byte-identical on re-runs.
 
 export interface SnapshotProtocol {
   slug: string;
@@ -87,7 +88,7 @@ export const MODEL: ModelConstants = {
   novelty_range: 0.35,
 };
 
-export const MODEL_VERSION = 'radar-1';
+export const MODEL_VERSION = 'radar-2';
 
 export const LIVE_ROWS = 24;
 
@@ -268,19 +269,27 @@ function nameTokens(name: string): Set<string> {
   );
 }
 
-/** The Jev-pattern novelty score, 0..1, from the snapshot alone. */
+/** The Jev-calibrated novelty score, 0..1, from the snapshot alone.
+ *  Rarity is logarithmic in prevalence: a category carried by 38 of
+ *  289 protocols is much less novel than one carried by a single
+ *  protocol, and a linear 1 - count/total score hides that gap by
+ *  putting both near 1. Weights are aggregate constants chosen from
+ *  the design-time Jev calibration; no protocol is named or scored
+ *  by a baked per-protocol table. */
 export function noveltyScore(
   p: SnapshotProtocol,
   rankable: SnapshotProtocol[],
 ): number {
   const total = Math.max(1, rankable.length);
+  const logRarity = (count: number): number =>
+    total <= 1 ? 1 : 1 - Math.log(Math.max(1, count)) / Math.log(total);
   const inCategory = rankable.filter((q) => q.category === p.category).length;
-  const categoryRarity = 1 - inCategory / total;
+  const categoryRarity = logRarity(inCategory);
   const chain = p.chains.length > 0 ? p.chains[0]! : '';
   const inCombo = rankable.filter(
     (q) => q.category === p.category && (q.chains[0] ?? '') === chain,
   ).length;
-  const comboRarity = 1 - inCombo / total;
+  const comboRarity = logRarity(inCombo);
   const mine = nameTokens(p.name);
   let maxOverlap = 0;
   for (const q of rankable) {
@@ -293,7 +302,7 @@ export function noveltyScore(
     if (overlap > maxOverlap) maxOverlap = overlap;
   }
   const nameDistinct = 1 - maxOverlap;
-  const score = (categoryRarity + comboRarity + nameDistinct) / 3;
+  const score = 0.7 * categoryRarity + 0.2 * comboRarity + 0.1 * nameDistinct;
   return Math.max(0, Math.min(1, score));
 }
 

@@ -52,7 +52,7 @@
   <h2>The model, in full</h2>
   <p>Every number on the board is computed from the sealed snapshot alone — DefiLlama, fetched 2026-11-14, never updated. No name is special-cased; the same function scores every row.</p>
   <pre id="model-text"></pre>
-  <p>Novelty is the Jev-pattern score: one typed question — how novel is this use case against everything seen before, 0 to 10? — asked in deterministic form. It is built from the snapshot itself: how rare the protocol's category is, how rare its category-plus-chain combination is, and how distinct its name is from every other protocol's name. A Jev calibration pass at design time checks this proxy's ranking against real Jev scores. The shipped entry makes no model call and runs fully offline.</p>
+  <p>Novelty is a Jev-calibrated rarity score. At design time, Jev scored a calibration set and a separate holdout from name, category and chains; the shipped formula is the deterministic snapshot-only proxy that tracked those scores: 70% log rarity of the protocol's category, 20% log rarity of its category-plus-first-chain combination, and 10% name distinctiveness. No per-protocol score is baked in, the shipped entry makes no model call, and it runs fully offline.</p>
   <p>The board is a claim, not a prediction: it does not say whether or when a token issues, only what it would be worth if the protocol's record stayed as it is.</p>
 </section>
 <script src="../data.js"></script>
