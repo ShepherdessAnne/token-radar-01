@@ -124,6 +124,9 @@
     'novelty_factor = ' + R.model.novelty_floor + ' + ' + R.model.novelty_range + ' × novelty_score  (score 0–1, so the factor runs ' + R.model.novelty_floor + '–' + (R.model.novelty_floor + R.model.novelty_range).toFixed(2) + ')\n\n' +
     'A protocol is rankable when the snapshot records no token for it at all (no market cap,\n' +
     'no CoinGecko id, no symbol), it is not a CEX, and its name carries no version marker.\n' +
+    'Wrapped, staked and bridged products of a token that already trades are not rankable,\n' +
+    'nor are Bridge, Liquid Staking and Liquid Restaking categories or exchange-named\n' +
+    'protocols — the house\'s own watchlist rule, applied to the whole board.\n' +
     'The watchlist — every protocol at $50M TVL or above with no token — is always ranked.';
 
   renderBoard();

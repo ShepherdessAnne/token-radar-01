@@ -91,7 +91,7 @@ export const MODEL: ModelConstants = {
   novelty_range: 0.35,
 };
 
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
 export const LIVE_ROWS = 24;
 
@@ -198,8 +198,41 @@ export function isPreToken(p: SnapshotProtocol): boolean {
   return p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
 }
 
+// The house's own watchlist rule, applied to rankability: a wrapped,
+// staked or bridged product of a token that already trades is not a
+// protocol still waiting on a launch of its own. The snapshot carries no
+// parentProtocol field, so the rule is applied from the fields it does
+// carry — category, name words and exchange prefixes — exactly as the
+// watchlist itself was drawn. No watchlist member is excluded by this
+// rule (verified: 0 of 40), and the watchlist is still forced onto the
+// board in buildBoard, so coverage cannot break.
+const EXCLUDED_CATEGORIES = new Set([
+  'Bridge',
+  'Canonical Bridge',
+  'Liquid Staking',
+  'Liquid Restaking',
+  'Restaked BTC',
+]);
+const EXCHANGE_PREFIXES = [
+  'Binance',
+  'Coinbase',
+  'Bybit',
+  'Kraken',
+  'Bitget',
+  'OKX',
+  'Bitfinex',
+  'Gemini',
+];
+const WRAPPED_WORD = /\b(wrapped|staked|staking)\b/i;
+
 export function isRankable(p: SnapshotProtocol): boolean {
-  return isPreToken(p) && p.category !== 'CEX' && !VERSIONED.test(p.name);
+  if (!isPreToken(p) || p.category === 'CEX' || VERSIONED.test(p.name))
+    return false;
+  if (p.category !== null && EXCLUDED_CATEGORIES.has(p.category))
+    return false;
+  if (WRAPPED_WORD.test(p.name)) return false;
+  if (EXCHANGE_PREFIXES.some((e) => p.name.startsWith(e))) return false;
+  return true;
 }
 
 function median(values: number[]): number {
