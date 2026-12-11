@@ -46,6 +46,9 @@
     var wf = null;
     V.odds_walk_forward.forEach(function (w) { if (w.cut === '2025-01-01') wf = w; });
     var reasons = V.set_aside_reasons.map(function (x) { return x.reason + ' ' + x.count; }).join(' · ');
+    var novTerm = null;
+    if (V.terms) V.terms.forEach(function (t) { if (t.term.indexOf('Novelty') === 0) novTerm = t; });
+    var novRho = novTerm ? novTerm.with_term.toFixed(3) : '0.653';
     var matched = refitCount(R.rows);
     var sum = fnv1a(R.rows);
     var sumOk = sum === V.checksum;
@@ -57,7 +60,8 @@
       '<b>Accounting:</b> ' + V.total + ' = ' + V.ranked + ' ranked + ' + V.live_token + ' live-token + ' + V.set_aside + ' set aside (' + reasons + '). ' +
       'Watchlist ' + V.watchlist_covered + '/' + V.watchlist + '. ' + V.overrides + ' manual overrides.<br>' +
       '<b>Ranges:</b> bootstrap P25–P75 over ' + V.bootstrap_refits + ' refits covers ' + (V.coverage * 100).toFixed(1) + '% of live market caps — the range is how much the fitted parameters wobble, not the ~' + (medFactor ? medFactor.toFixed(0) : '5') + '× scatter of real caps. ' +
-      'Checksum ' + V.checksum + ' ' + (sumOk ? '✓' : '✗ browser recomputed ' + sum) + ' · browser refit ' + matched + '/' + R.rows.length + ' rows match.';
+      'Checksum ' + V.checksum + ' ' + (sumOk ? '✓' : '✗ browser recomputed ' + sum) + ' · browser refit ' + matched + '/' + R.rows.length + ' rows match.<br>' +
+      '<b>Novelty:</b> the design calls Jev for the weirdness judgment; this static entry carries a Jev placeholder — backup rarity score, Jev holdout Spearman ' + novRho + '.';
   }
   renderStrip();
 
