@@ -18,6 +18,7 @@
   <button id="view-model">The model</button>
 </nav>
 <section id="panel-board" class="panel">
+  <div id="strip" class="strip" aria-live="polite"></div>
   <div class="filters">
     <input id="q" type="search" placeholder="Search a protocol…" aria-label="Search protocols">
     <select id="cat" aria-label="Filter by category"><option value="">All categories</option></select>
@@ -45,17 +46,21 @@
 </section>
 <section id="panel-live" class="panel" hidden>
   <h2>Live tokens — the market that prices the board</h2>
-  <p>These protocols already trade. Their market caps are the market's own values, never a model's — and their mcap/TVL ratios are what price the pre-token board, category by category.</p>
+  <p>These protocols already trade. Their market caps are the market's own values, never a model's — and the median of their mcap/TVL ratios is the one global multiple that prices the pre-token board.</p>
   <table id="live"><thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>mcap / TVL</th></tr></thead><tbody></tbody></table>
 </section>
 <section id="panel-model" class="panel" hidden>
   <h2>The model, in full</h2>
   <p>Every number on the board is computed from the sealed snapshot alone — DefiLlama, fetched 2026-11-14, never updated. No name is special-cased; the same function scores every row.</p>
   <pre id="model-text"></pre>
+  <h3>Every term, tested — kept or rejected</h3>
+  <p>Each term was scored held-out on the snapshot before it was kept. Lower is better for Brier and log-MSE; higher is better for AUC and Spearman.</p>
+  <div id="terms"></div>
   <p>Novelty — Jev placeholder · backup rarity score.</p>
   <p>The board is a claim, not a prediction: it does not say whether or when a token issues, only what it would be worth if the protocol's record stayed as it is.</p>
 </section>
 <script src="../data.js"></script>
+<script src="validation.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

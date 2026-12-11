@@ -4,6 +4,7 @@
   var R = window.RADAR || { rows: [], live: [], model: {}, as_of: '', source: '', floor_usd: 0, watchlist_size: 0, board_size: 0 };
   // Each row carries watch: true when its slug is on the snapshot's
   // watchlist — the $50M TVL, no-token floor that the board must cover.
+  var V = window.VALIDATION || null;
   var $ = function (id) { return document.getElementById(id); };
   function money(n) {
     if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
@@ -15,6 +16,50 @@
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
   $('meta').textContent = 'Snapshot ' + R.as_of + ' · ' + R.source + ' · floor $' + (R.floor_usd / 1e6) + 'M TVL · ' + R.board_size + ' pre-token protocols ranked · watchlist ' + R.watchlist_size + ' · model ' + R.model_version;
+
+  // Validation strip: the held-out numbers, the accounting, and a
+  // browser refit. The browser recomputes every row's implied value
+  // from its stored components (within 0.5% — the components are
+  // rounded, P(token) to 6 decimals and the rest to 4) and recomputes
+  function fnv1a(rows) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < rows.length; i++) {
+      var s = rows[i].rank + ':' + rows[i].slug + ':' + rows[i].implied_value_usd + '\n';
+      for (var j = 0; j < s.length; j++) {
+        h ^= s.charCodeAt(j);
+        h = Math.imul(h, 0x01000193);
+      }
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+  function refitCount(rows) {
+    var n = 0;
+    rows.forEach(function (r) {
+      var v = Math.max(1, Math.round(r.tvl_usd * r.multiple * r.growth_multiplier * r.maturity_multiplier * r.novelty_factor * r.p_token));
+      if (Math.abs(v - r.implied_value_usd) <= Math.max(1, 0.005 * r.implied_value_usd)) n++;
+    });
+    return n;
+  }
+  function renderStrip() {
+    var el = $('strip');
+    if (!V) { el.textContent = 'Validation record missing — the build did not write validation.js.'; return; }
+    var wf = null;
+    V.odds_walk_forward.forEach(function (w) { if (w.cut === '2025-01-01') wf = w; });
+    var reasons = V.set_aside_reasons.map(function (x) { return x.reason + ' ' + x.count; }).join(' · ');
+    var matched = refitCount(R.rows);
+    var sum = fnv1a(R.rows);
+    var sumOk = sum === V.checksum;
+    var medFactor = V.pricing_five_fold.full ? V.pricing_five_fold.full.med_factor : null;
+    el.innerHTML =
+      '<b>Held out, not asserted.</b> Token odds Brier ' + V.odds_two_fold.brier.toFixed(3) + ' (base rate ' + V.odds_two_fold.base_brier.toFixed(3) + '), AUC ' + V.odds_two_fold.auc.toFixed(2) +
+      '; walk-forward Brier ' + (wf ? wf.brier.toFixed(3) + ' (train base ' + wf.train_base_brier.toFixed(3) + '), AUC ' + wf.auc.toFixed(2) : '—') +
+      '; pricing is wrong by a median factor of ' + (medFactor ? medFactor.toFixed(1) + '×' : '—') + ' on ' + V.pricing_n + ' held-out live market caps.<br>' +
+      '<b>Accounting:</b> ' + V.total + ' = ' + V.ranked + ' ranked + ' + V.live_token + ' live-token + ' + V.set_aside + ' set aside (' + reasons + '). ' +
+      'Watchlist ' + V.watchlist_covered + '/' + V.watchlist + '. ' + V.overrides + ' manual overrides.<br>' +
+      '<b>Ranges:</b> bootstrap P25–P75 over ' + V.bootstrap_refits + ' refits covers ' + (V.coverage * 100).toFixed(1) + '% of live market caps — the range is how much the fitted parameters wobble, not the ~' + (medFactor ? medFactor.toFixed(0) : '5') + '× scatter of real caps. ' +
+      'Checksum ' + V.checksum + ' ' + (sumOk ? '✓' : '✗ browser recomputed ' + sum) + ' · browser refit ' + matched + '/' + R.rows.length + ' rows match.';
+  }
+  renderStrip();
 
   var cats = [];
   R.rows.forEach(function (r) { if (r.category && cats.indexOf(r.category) < 0) cats.push(r.category); });
@@ -67,17 +112,19 @@
     if (!r) return;
     $('panel-board').hidden = true; $('panel-live').hidden = true; $('panel-model').hidden = true; $('panel-detail').hidden = false;
     var m = R.model;
-    var mult = r.implied_value_usd / (r.tvl_usd * r.growth_multiplier * r.maturity_multiplier * r.novelty_factor);
     var farm = r.farm_steps || [];
     $('detail').innerHTML =
       '<h2>' + esc(r.name) + ' <span class="badge">rank #' + r.rank + '</span></h2>' +
       '<p>' + esc(r.category || 'Uncategorised') + ' · ' + esc((r.chains || []).join(', ')) + ' · TVL ' + money(r.tvl_usd) + ' · 7d ' + pct(r.change_7d) + ' · age ' + age(r.age_days) + ' · pre-token</p>' +
       '<p class="big">Implied value: <b>' + money(r.implied_value_usd) + '</b></p>' +
-      '<div class="arith">implied = TVL × category multiple × growth × maturity × novelty\n' +
-      esc(money(r.tvl_usd)) + ' × ' + mult.toFixed(4) + ' × ' + r.growth_multiplier.toFixed(4) + ' × ' + r.maturity_multiplier.toFixed(4) + ' × ' + r.novelty_factor.toFixed(4) + ' = ' + esc(money(r.implied_value_usd)) + '\n' +
-      'category multiple ' + mult.toFixed(4) + ' is the median mcap/TVL of live-token peers in ' + esc(r.category || 'this category') + ', shrunk toward the global median (shrink k = ' + m.shrink_k + ')\n' +
-      'novelty ' + r.novelty_score.toFixed(2) + ' (Jev placeholder · backup rarity score) → factor ' + r.novelty_factor.toFixed(2) + ' (floor ' + m.novelty_floor + ', range ' + m.novelty_range + ')' +
+      '<div class="arith">implied = TVL × global multiple × growth × maturity × novelty × P(token)\n' +
+      esc(money(r.tvl_usd)) + ' × ' + r.multiple.toFixed(4) + ' × ' + r.growth_multiplier.toFixed(4) + ' × ' + r.maturity_multiplier.toFixed(4) + ' × ' + r.novelty_factor.toFixed(4) + ' × ' + r.p_token.toFixed(4) + ' = ' + esc(money(r.implied_value_usd)) + '\n' +
+      'global multiple ' + r.multiple.toFixed(4) + ' is the winsorized median mcap/TVL of live-token protocols with a positive market cap, CEX excluded — one rate for every protocol\n' +
+      'P(token) ' + r.p_token.toFixed(2) + ' is the fitted odds a protocol with this record ever records a token (logistic, fitted on the snapshot’s own peer record)\n' +
+      'novelty ' + r.novelty_score.toFixed(2) + ' (Jev placeholder · backup rarity score) → factor ' + r.novelty_factor.toFixed(2) + ' (floor ' + m.novelty_floor + ', range ' + m.novelty_range + ')\n' +
+      'range ' + money(r.implied_lo) + ' – ' + money(r.implied_hi) + ' (P25–P75 over 200 bootstrap refits — how much the fitted parameters wobble, not the scatter of real market caps)' +
       '</div>' +
+      '<p class="big" style="font-size:18px">' + esc(r.verdict || '') + '</p>' +
       '<h3>Farm plan — what to do if a token ever issues</h3><ol>' + farm.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
       '<p class="cost">Costs and times are in each step. This is not a prediction that a token will issue.</p>';
   }
@@ -112,22 +159,38 @@
   }).join('');
 
   $('model-text').textContent =
-    'implied = tvl_usd × category_multiple × growth_multiplier × maturity_multiplier × novelty_factor\n\n' +
-    'category_multiple = median mcap/TVL of live-token protocols in the same category,\n' +
-    '  shrunk toward the global median: (n × category median + k × global) / (n + k), k = ' + R.model.shrink_k + '\n' +
-    '  live ratios are winsorized at the ' + R.model.winsor_pct + 'th percentile first, and CEX tokens are not pricing peers\n' +
+    'implied = tvl_usd × global_multiple × growth_multiplier × maturity_multiplier × novelty_factor × p_token\n\n' +
+    'global_multiple = winsorized (' + R.model.winsor_pct + 'th pct) median mcap/TVL over live-token\n' +
+    '  protocols with a positive market cap, CEX excluded. One rate for every protocol:\n' +
+    '  category-specific medians lost every held-out pricing test, so they are not used.\n' +
     'growth_multiplier = 1 + clamp(change_7d, ' + R.model.growth_floor + ', ' + R.model.growth_cap + ') / 100 × ' + R.model.growth_weight + '\n' +
     'maturity_multiplier = ' + R.model.maturity_floor + ' + min(age_days, ' + R.model.maturity_days + ') / ' + R.model.maturity_days + ' × ' + R.model.maturity_range + '  (unknown age = ' + R.model.unknown_age_days + ' days)\n' +
     'novelty_score (Jev placeholder · backup) = 0.70 × category log rarity\n' +
     '  + 0.20 × category+first-chain log rarity + 0.10 × name distinctiveness,\n' +
     '  where log rarity = 1 - ln(count) / ln(board size)\n' +
-    'novelty_factor = ' + R.model.novelty_floor + ' + ' + R.model.novelty_range + ' × novelty_score  (score 0–1, so the factor runs ' + R.model.novelty_floor + '–' + (R.model.novelty_floor + R.model.novelty_range).toFixed(2) + ')\n\n' +
+    'novelty_factor = ' + R.model.novelty_floor + ' + ' + R.model.novelty_range + ' × novelty_score  (score 0–1, so the factor runs ' + R.model.novelty_floor + '–' + (R.model.novelty_floor + R.model.novelty_range).toFixed(2) + ')\n' +
+    'p_token = fitted odds a protocol with this record ever records a token:\n' +
+    '  logistic regression on the snapshot’s own peer record (log TVL, age,\n' +
+    '  7d growth, chain count, smoothed category token rate). It is an\n' +
+    '  expected-value weight, not a prediction of whether or when a token issues.\n\n' +
     'A protocol is rankable when the snapshot records no token for it at all (no market cap,\n' +
     'no CoinGecko id, no symbol), it is not a CEX, and its name carries no version marker.\n' +
     'Wrapped, staked and bridged products of a token that already trades are not rankable,\n' +
     'nor are Bridge, Liquid Staking and Liquid Restaking categories or exchange-named\n' +
     'protocols — the house\'s own watchlist rule, applied to the whole board.\n' +
     'The watchlist — every protocol at $50M TVL or above with no token — is always ranked.';
+
+  // Per-term verdicts, from the validation record the build wrote.
+  (function renderTerms() {
+    var el = $('terms');
+    if (!V || !V.terms) { el.textContent = 'Term tests missing — the build did not write validation.js.'; return; }
+    el.innerHTML = V.terms.map(function (t) {
+      return '<div class="term"><b>' + esc(t.term) + '</b> — ' + esc(t.yardstick) +
+        ' · with term ' + t.with_term.toFixed(3) + ' · without ' + t.without_term.toFixed(3) +
+        ' · <span class="' + (t.kept ? 'kept' : 'dropped') + '">' + (t.kept ? 'KEPT' : 'REJECTED') + '</span>' +
+        '<br><span class="term-detail">' + esc(t.detail) + '</span></div>';
+    }).join('');
+  })();
 
   renderBoard();
 })();

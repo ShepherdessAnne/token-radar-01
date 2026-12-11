@@ -18,6 +18,11 @@ h1::after{content:"";display:block;width:64px;height:4px;margin-top:var(--s2);bo
 .filters select{padding:9px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;box-shadow:var(--shadow)}
 .filters label{font-size:14px;color:var(--ink)}
 .count{color:var(--mut);font-size:13px;margin:4px 0 10px}
+.strip{margin:0 0 var(--s2);padding:var(--s2) var(--s3);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;background:var(--card);box-shadow:var(--shadow);font-size:14px;line-height:1.7}
+.term{margin:0 0 12px;padding:14px var(--s2);border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--shadow);font-size:14px;line-height:1.6}
+.term-detail{color:var(--mut);font-size:13px}
+.kept{color:var(--accent);font-weight:700}
+.dropped{color:#9b2c2c;font-weight:700}
 table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);font-size:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
 th,td{padding:14px var(--s2);text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut);background:#f2f5f7}
