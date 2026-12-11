@@ -113,7 +113,7 @@ export const MODEL: ModelConstants = {
   novelty_range: 0.35,
 };
 
-export const MODEL_VERSION = 'radar-4';
+export const MODEL_VERSION = 'radar-6';
 
 export const LIVE_ROWS = 24;
 
@@ -722,6 +722,10 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   const name = p.name;
   if (c.includes('lend') || c.includes('cdp') || c.includes('collateral'))
     return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
+  // 'Indexes' contains 'dex' as a substring, so the index action must
+  // come before the dex branch or it is never reached.
+  if (c.includes('index'))
+    return `Buy $${capital} of ${name}'s index token on ${chain} and hold it.`;
   if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm'))
     return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
   if (c.includes('bridge'))
@@ -733,13 +737,40 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   if (c.includes('prediction'))
     return `Fund $${capital} and place one market position on ${name}.`;
   if (c.includes('curator') || c.includes('allocator'))
-    return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
+    return `Deposit $${capital} into the ${name} vault on ${chain} and keep the shares.`;
   if (c.includes('stable'))
     return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
   if (c.includes('rwa'))
     return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
   if (c.includes('insurance'))
     return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
+  // Every remaining category on the board gets its own concrete action
+  // rather than the generic deposit: these branches sit after all the
+  // ones above, so e.g. 'chain' here cannot steal 'Onchain Capital
+  // Allocator' (caught by 'allocator') and 'farm' cannot steal
+  // 'Leveraged Farming' (caught by 'leveraged farm').
+  if (c.includes('chain'))
+    return `Bridge $${capital} of USDC onto ${name} and use it in one of its native apps.`;
+  if (c.includes('payment'))
+    return `Open a $${capital} channel on ${name} and route one payment through it.`;
+  if (c.includes('basis'))
+    return `Deposit $${capital} of USDC into the ${name} basis vault on ${chain} and hold the position.`;
+  if (c.includes('cedefi'))
+    return `Deposit $${capital} of USDC into the ${name} CeDeFi vault on ${chain} and keep the position open.`;
+  if (c.includes('liquidity manager'))
+    return `Deposit $${capital} of USDC into the ${name} managed liquidity position on ${chain} and keep it open.`;
+  if (c.includes('anchor'))
+    return `Deposit $${capital} of BTC through ${name} on ${chain} and hold the receipt.`;
+  if (c.includes('governance'))
+    return `Lock $${capital} of USDC in ${name}'s incentives on ${chain} and cast one vote.`;
+  if (c.includes('card'))
+    return `Top up ${name}'s card with $${capital} of USDC and spend it once.`;
+  if (c.includes('otc'))
+    return `Post a $${capital} OTC order through ${name} on ${chain} and settle it in one trade.`;
+  if (c.includes('decentralized btc'))
+    return `Mint $${capital} of ${name}'s BTC-backed asset on ${chain} and hold it.`;
+  if (c.includes('farm'))
+    return `Deposit $${capital} of USDC into ${name}'s farm on ${chain} and keep the position open.`;
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
 }
 
