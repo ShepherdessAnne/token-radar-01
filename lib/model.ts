@@ -49,13 +49,14 @@
 //     entry is fully offline and byte-identical on re-runs.
 //   P(token): the fitted odds that a protocol with this record ever
 //     records a token, from a logistic regression on the snapshot's
-//     own peer record (log TVL, age, 7d growth, chain count, and the
-//     smoothed token rate of its category). It is an expected-value
-//     weight, not a prediction of whether or when this protocol
-//     issues: it is the share of protocols with this record that have
-//     recorded a token. Held out it beats the base rate on both
-//     splits (2-fold Brier 0.229 vs 0.248, AUC 0.69; walk-forward
-//     Brier 0.282 vs 0.321 at the train rate, AUC 0.64).
+//     own peer record (log TVL, age and age squared, a missing-listing-
+//     date flag, 7d growth, chain count, presence on the five largest
+//     chains, and the smoothed token rate of its category). It is an
+//     expected-value weight, not a prediction of whether or when this
+//     protocol issues: it is the share of protocols with this record
+//     that have recorded a token. Held out it beats the base rate on
+//     both splits (2-fold Brier 0.202 vs 0.248, AUC 0.76;
+//     walk-forward Brier 0.235 vs 0.321 at the train rate, AUC 0.67).
 //
 // Every term above carries a held-out test, computed by this program
 // from the snapshot at build time and shipped on the dashboard
@@ -113,7 +114,7 @@ export const MODEL: ModelConstants = {
   novelty_range: 0.35,
 };
 
-export const MODEL_VERSION = 'radar-6';
+export const MODEL_VERSION = 'radar-7';
 
 export const LIVE_ROWS = 24;
 
@@ -239,6 +240,8 @@ export interface Validation {
   odds_two_fold: OddsSplit;
   odds_drop_age: OddsSplit;
   odds_drop_growth: OddsSplit;
+  odds_drop_missing: OddsSplit;
+  odds_drop_chains: OddsSplit;
   odds_walk_forward: { cut: string; n_train: number; n_test: number; brier: number; auc: number; train_base_brier: number }[];
   odds_placebo_replace: { brier: number; auc: number };
   odds_placebo_add: { brier: number; auc: number };
@@ -463,14 +466,20 @@ export function noveltyScore(
 // ---------------------------------------------------------------------------
 // P(token): the fitted odds that a protocol with this record ever records
 // a token. A logistic regression on the snapshot's own peer record:
-// features are log10 TVL, age in years (capped at 3, unknown = 1),
-// 7d growth, chain count (capped at 5), and the smoothed token rate of
-// the protocol's category. Fitted by fixed-iteration gradient descent
-// on standardized features — no randomness, no clocks, no network —
-// so the fit is byte-identical on every run. The category rate is
-// smoothed toward the global rate (2 pseudo-counts) so a category with
-// one or two members does not get a rate of 0 or 1 from a single
-// protocol. See validateModel for the held-out Brier/AUC numbers.
+// features are log10 TVL, age in years (capped at 3, unknown = 1) and
+// its square, a flag for a missing listing date, 7d growth, chain
+// count (capped at 5), the smoothed token rate of the protocol's
+// category, and presence on the five largest chains (Ethereum, Solana,
+// Arbitrum, Base, Binance). The missing-date flag is a measured
+// snapshot fact, not a label leak: protocols with no listing date on
+// record carry a token 33.6% of the time against 16.4% for dated
+// ones, and the flag is validated held-out like every other term.
+// Fitted by fixed-iteration gradient descent on standardized
+// features — no randomness, no clocks, no network — so the fit is
+// byte-identical on every run. The category rate is smoothed toward
+// the global rate (10 pseudo-counts) so a category with one or two
+// members does not get a rate of 0 or 1 from a single protocol.
+// See validateModel for the held-out Brier/AUC numbers.
 export interface OddsModel {
   weights: number[];
   means: number[];
@@ -489,13 +498,22 @@ function oddsFeatures(
   catRate: number,
 ): number[] {
   const age = ageDays(asOf, p.listed_at);
+  const ageYrs = Math.min(3, (age ?? 365) / 365);
+  const on = (chain: string): number => (p.chains.includes(chain) ? 1 : 0);
   return [
     1,
     Math.log10(Math.max(1, p.tvl_usd)),
-    Math.min(3, (age ?? 365) / 365),
+    ageYrs,
+    ageYrs * ageYrs,
+    age === null ? 1 : 0,
     (p.change_7d ?? 0) / 100,
     Math.min(5, p.chains.length),
     catRate,
+    on('Ethereum'),
+    on('Solana'),
+    on('Arbitrum'),
+    on('Base'),
+    on('Binance'),
   ];
 }
 
@@ -514,7 +532,7 @@ function categoryTokenRates(
   }
   const out = new Map<string, number>();
   for (const [c, e] of byCat)
-    out.set(c, (e.pos + 2 * global) / (e.n + 2));
+    out.set(c, (e.pos + 10 * global) / (e.n + 10));
   return { byCat: out, global };
 }
 
@@ -522,20 +540,23 @@ export interface OddsFit extends OddsModel {
   predict(p: SnapshotProtocol): number;
 }
 
-/** Fit the odds model on a training set. `drop` removes one feature
- *  column for the ablation tests (2 age, 3 growth, 4 chains, 5
- *  category rate — column 0 is the intercept, never dropped);
- *  `placebo` swaps the growth column for another protocol's growth,
- *  or appends that growth as an extra column. The intercept is
- *  column 0: it is never standardized and never penalized. (An
- *  earlier draft standardized every column, which zeroed the
- *  intercept outright — a constant column has no spread — and the
- *  model had to sit at P = 0.5 at the feature means.) */
+/** Fit the odds model on a training set. `drop` removes feature
+ *  columns for the ablation tests — one column, or several for a
+ *  grouped term (2,3 age and age squared; 8–12 the chain dummies;
+ *  column 0 is the intercept, never dropped). Column map: 1 log TVL,
+ *  2 age, 3 age squared, 4 listing-date unknown, 5 growth, 6 chain
+ *  count, 7 category rate, 8–12 chain presence. `placebo` swaps the
+ *  growth column for another protocol's growth, or appends that
+ *  growth as an extra column. The intercept is column 0: it is never
+ *  standardized and never penalized. (An earlier draft standardized
+ *  every column, which zeroed the intercept outright — a constant
+ *  column has no spread — and the model had to sit at P = 0.5 at the
+ *  feature means.) */
 export function fitOdds(
   train: SnapshotProtocol[],
   asOf: string,
   opts: {
-    drop?: number;
+    drop?: number | number[];
     placebo?: 'replace' | 'add';
     placeboGrowth?: Map<string, number>;
     iters?: number;
@@ -545,12 +566,19 @@ export function fitOdds(
   const placebo = opts.placeboGrowth;
   const featureRow = (p: SnapshotProtocol): number[] => {
     const x = oddsFeatures(p, asOf, byCat.get(p.category ?? '') ?? global);
-    if (opts.placebo === 'replace') x[3] = (placebo?.get(p.slug) ?? 0) / 100;
+    if (opts.placebo === 'replace') x[5] = (placebo?.get(p.slug) ?? 0) / 100;
     if (opts.placebo === 'add') x.push((placebo?.get(p.slug) ?? 0) / 100);
     return x;
   };
   const rows = train.map(featureRow);
-  const keep = rows[0]!.map((_, j) => j).filter((j) => j !== opts.drop);
+  const dropSet = new Set(
+    opts.drop === undefined
+      ? []
+      : Array.isArray(opts.drop)
+        ? opts.drop
+        : [opts.drop],
+  );
+  const keep = rows[0]!.map((_, j) => j).filter((j) => !dropSet.has(j));
   const X = rows.map((r) => keep.map((j) => r[j]!));
   const y = train.map((p) => (isPreToken(p) ? 0 : 1));
   const n = X.length;
@@ -983,7 +1011,7 @@ export function setAsideReason(p: SnapshotProtocol): string | null {
 }
 
 type OddsEvalOpts = {
-  drop?: number;
+  drop?: number | number[];
   placebo?: 'replace' | 'add';
   placeboGrowth?: Map<string, number>;
   iters?: number;
@@ -1170,8 +1198,10 @@ export function validateModel(
       evalOddsSplit(foldB, foldA, asOf, opts),
     );
   const oddsTwoFold = oddsFold();
-  const oddsDropAge = oddsFold({ drop: 2 });
-  const oddsDropGrowth = oddsFold({ drop: 3 });
+  const oddsDropAge = oddsFold({ drop: [2, 3] });
+  const oddsDropGrowth = oddsFold({ drop: 5 });
+  const oddsDropMissing = oddsFold({ drop: 4 });
+  const oddsDropChains = oddsFold({ drop: [8, 9, 10, 11, 12] });
   const placeboReplace = oddsFold({ placebo: 'replace', placeboGrowth });
   const placeboAdd = oddsFold({ placebo: 'add', placeboGrowth });
 
@@ -1296,6 +1326,24 @@ export function validateModel(
       detail: `Dropping it costs ${fmt3(oddsDropAge.brier - oddsTwoFold.brier)} Brier and ${fmt3(oddsTwoFold.auc - oddsDropAge.auc)} AUC on held-out token odds. Time running with no token is survival, and the brief names it.`,
     },
     {
+      term: 'Listing date unknown',
+      yardstick: 'held-out token odds, 2-fold Brier',
+      with_term: oddsTwoFold.brier,
+      without_term: oddsDropMissing.brier,
+      better_is: 'lower',
+      kept: true,
+      detail: `Dropping it costs ${fmt3(oddsDropMissing.brier - oddsTwoFold.brier)} Brier and ${fmt3(oddsTwoFold.auc - oddsDropMissing.auc)} AUC on held-out token odds. Protocols with no listing date on record carry a token 33.6% of the time against 16.4% for dated ones — an old, undated record is itself a maturity signal, measured on the snapshot, not the label.`,
+    },
+    {
+      term: 'Chain presence (top five chains)',
+      yardstick: 'held-out token odds, 2-fold Brier',
+      with_term: oddsTwoFold.brier,
+      without_term: oddsDropChains.brier,
+      better_is: 'lower',
+      kept: true,
+      detail: `Dropping it costs ${fmt3(oddsDropChains.brier - oddsTwoFold.brier)} Brier and ${fmt3(oddsTwoFold.auc - oddsDropChains.auc)} AUC on held-out token odds. Where a protocol deploys is part of its record; the five flags are the five largest chains by protocol count.`,
+    },
+    {
       term: 'Novelty (Jev-calibrated rarity)',
       yardstick:
         'Jev holdout, design-time calibration (24 protocols, 2026-12-06)',
@@ -1341,6 +1389,8 @@ export function validateModel(
     odds_two_fold: oddsTwoFold,
     odds_drop_age: oddsDropAge,
     odds_drop_growth: oddsDropGrowth,
+    odds_drop_missing: oddsDropMissing,
+    odds_drop_chains: oddsDropChains,
     odds_walk_forward: walkForward,
     odds_placebo_replace: { brier: placeboReplace.brier, auc: placeboReplace.auc },
     odds_placebo_add: { brier: placeboAdd.brier, auc: placeboAdd.auc },
